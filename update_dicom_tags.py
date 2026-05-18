@@ -21,6 +21,12 @@ def get_float_input(prompt: str) -> float:
             print("  Ungueltige Eingabe. Bitte eine Zahl eingeben.")
 
 
+def get_optional_patient_id() -> str | None:
+    """Fragt nach einer neuen Patient ID. Leerzeile überspringt die Änderung."""
+    value = input("\nNeue Patient ID (leer lassen zum Überspringen): ").strip()
+    return value if value else None
+
+
 def find_dicom_files(input_dir: str) -> list[tuple[str, str]]:
     """Findet alle .dcm-Dateien rekursiv. Gibt Liste von (absoluter_pfad, relativer_pfad) zurueck."""
     results = []
@@ -38,11 +44,18 @@ def update_dicom_file(
     dst_path: str,
     weight_kg: float,
     activity_mbq: float,
+    patient_id: str | None = None,
 ) -> dict:
     """Laedt DICOM, aktualisiert Tags, speichert in dst_path. Gibt alte/neue Werte zurueck."""
     ds = pydicom.dcmread(src_path)
 
     old_weight = str(ds.get("PatientWeight", "nicht vorhanden"))
+
+    # PatientID (0010,0020)
+    old_patient_id = None
+    if patient_id is not None:
+        old_patient_id = str(ds.get("PatientID", "nicht vorhanden"))
+        ds.PatientID = patient_id
 
     # PatientWeight (0010,1030) in kg
     ds.PatientWeight = f"{weight_kg:.3f}"
@@ -70,6 +83,8 @@ def update_dicom_file(
         "new_weight": f"{weight_kg:.3f} kg",
         "old_dose": old_dose,
         "new_dose": f"{activity_bq:.1f} Bq ({activity_mbq} MBq)",
+        "old_patient_id": old_patient_id,
+        "new_patient_id": patient_id,
     }
 
 
@@ -88,6 +103,7 @@ def main():
 
     weight_kg = get_float_input("\nKoerpergewicht (kg): ")
     activity_mbq = get_float_input("Injizierte Aktivitaet (MBq): ")
+    patient_id = get_optional_patient_id()
 
     dicom_files = find_dicom_files(input_dir)
     if not dicom_files:
@@ -100,7 +116,9 @@ def main():
         dst_path = os.path.join(output_dir, rel_path)
         print(f"  Verarbeite: {rel_path}")
         try:
-            changes = update_dicom_file(abs_path, dst_path, weight_kg, activity_mbq)
+            changes = update_dicom_file(abs_path, dst_path, weight_kg, activity_mbq, patient_id)
+            if changes["old_patient_id"] is not None:
+                print(f"    PatientID:           {changes['old_patient_id']}  ->  {changes['new_patient_id']}")
             print(f"    PatientWeight:       {changes['old_weight']}  ->  {changes['new_weight']}")
             print(f"    RadionuclideTotalDose: {changes['old_dose']}  ->  {changes['new_dose']}")
         except Exception as e:
